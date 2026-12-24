@@ -51,13 +51,16 @@ x-consumer: &consumer
   secrets:
     - postgres_password
 
-x-consumer-env: &consumer-env
+x-client-env: &client-env
   KAFKA_BROKERS: *brokers
-  PROCESSING_DELAY_MS: ${PROCESSING_DELAY_MS:-5}
   PGHOST: postgres
   PGDATABASE: events
   PGUSER: processor
   POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+
+x-consumer-env: &consumer-env
+  <<: *client-env
+  PROCESSING_DELAY_MS: ${PROCESSING_DELAY_MS:-5}
 
 services:
   kafka-1:
@@ -147,6 +150,19 @@ services:
     environment:
       <<: *consumer-env
       POD_ID: 3
+
+  verify:
+    profiles: [tools]
+    build:
+      context: .
+      args:
+        CMD: verify
+    image: ddia-hw3/verify:local
+    environment:
+      <<: *client-env
+      GITHUB_LOGIN: ${GITHUB_LOGIN:-DubrovEva}
+    secrets:
+      - postgres_password
 
   postgres:
     image: &postgres-image postgres:17-alpine

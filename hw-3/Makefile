@@ -1,4 +1,4 @@
-.PHONY: up down secrets topics consumers test test-sink vet lint
+.PHONY: up down secrets topics consumers verify test test-sink vet lint
 
 POSTGRES_PASSWORD_FILE := secrets/postgres_password
 
@@ -20,6 +20,9 @@ topics:
 
 consumers:
 	docker compose exec -T kafka-1 /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka-1:9092 --describe --group events-processor
+
+verify:
+	@./verify
 
 test:
 	go test -race ./...
