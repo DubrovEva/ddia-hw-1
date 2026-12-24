@@ -1,0 +1,11 @@
+.git
+.idea
+.vscode
+.env
+bin
+secrets
+docs
+*.md
+docker-compose.yaml
+Dockerfile
+deploy

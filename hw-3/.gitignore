@@ -1,0 +1,5 @@
+/bin/
+/secrets/
+.env
+.idea/
+.vscode/

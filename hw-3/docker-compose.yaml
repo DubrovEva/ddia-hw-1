@@ -1,0 +1,206 @@
+x-kafka: &kafka
+  image: &kafka-image apache/kafka:4.1.1
+  healthcheck:
+    test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/9092"]
+    interval: 5s
+    timeout: 3s
+    retries: 12
+
+x-kafka-env: &kafka-env
+  CLUSTER_ID: YULx57SiTXuR0wKJTownog
+  KAFKA_PROCESS_ROLES: broker,controller
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+  KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+  KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+  KAFKA_LOG_DIRS: /var/lib/kafka/data
+  KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+
+x-producer: &producer
+  build:
+    context: .
+    args:
+      CMD: producer
+  image: ddia-hw3/producer:local
+  stop_grace_period: 35s
+  depends_on:
+    kafka-init:
+      condition: service_completed_successfully
+
+x-producer-env: &producer-env
+  KAFKA_BROKERS: &brokers kafka-1:9092,kafka-2:9092,kafka-3:9092
+  TARGET_RPS: ${TARGET_RPS:-50}
+  KEY_MODE: ${KEY_MODE:-user_id}
+
+x-consumer: &consumer
+  build:
+    context: .
+    args:
+      CMD: consumer
+  image: ddia-hw3/consumer:local
+  restart: on-failure
+  stop_grace_period: 20s
+  depends_on:
+    kafka-init:
+      condition: service_completed_successfully
+    postgres-init:
+      condition: service_completed_successfully
+  secrets:
+    - postgres_password
+
+x-client-env: &client-env
+  KAFKA_BROKERS: *brokers
+  PGHOST: postgres
+  PGDATABASE: events
+  PGUSER: processor
+  POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+
+x-consumer-env: &consumer-env
+  <<: *client-env
+  PROCESSING_DELAY_MS: ${PROCESSING_DELAY_MS:-5}
+
+services:
+  kafka-1:
+    <<: *kafka
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 1
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-1:9092,EXTERNAL://127.0.0.1:19092
+    ports:
+      - "127.0.0.1:19092:9094"
+    volumes:
+      - kafka-1-data:/var/lib/kafka/data
+
+  kafka-2:
+    <<: *kafka
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 2
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-2:9092,EXTERNAL://127.0.0.1:29092
+    ports:
+      - "127.0.0.1:29092:9094"
+    volumes:
+      - kafka-2-data:/var/lib/kafka/data
+
+  kafka-3:
+    <<: *kafka
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 3
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-3:9092,EXTERNAL://127.0.0.1:39092
+    ports:
+      - "127.0.0.1:39092:9094"
+    volumes:
+      - kafka-3-data:/var/lib/kafka/data
+
+  kafka-init:
+    image: *kafka-image
+    depends_on:
+      kafka-1:
+        condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      kafka-3:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        create_topic() {
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:9092 \
+            --create --if-not-exists --partitions 3 --replication-factor 3 --topic "$$@"
+        }
+        create_topic events --config min.insync.replicas=2
+        create_topic events.dlt
+
+  producer-1:
+    <<: *producer
+    environment:
+      <<: *producer-env
+      POD_ID: 1
+
+  producer-2:
+    <<: *producer
+    environment:
+      <<: *producer-env
+      POD_ID: 2
+
+  producer-3:
+    <<: *producer
+    environment:
+      <<: *producer-env
+      POD_ID: 3
+
+  consumer-1:
+    <<: *consumer
+    environment:
+      <<: *consumer-env
+      POD_ID: 1
+
+  consumer-2:
+    <<: *consumer
+    environment:
+      <<: *consumer-env
+      POD_ID: 2
+
+  consumer-3:
+    <<: *consumer
+    environment:
+      <<: *consumer-env
+      POD_ID: 3
+
+  verify:
+    profiles: [tools]
+    build:
+      context: .
+      args:
+        CMD: verify
+    image: ddia-hw3/verify:local
+    environment:
+      <<: *client-env
+      GITHUB_LOGIN: ${GITHUB_LOGIN:-DubrovEva}
+    secrets:
+      - postgres_password
+
+  postgres:
+    image: &postgres-image postgres:17-alpine
+    environment:
+      POSTGRES_DB: events
+      POSTGRES_USER: processor
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "processor", "-d", "events"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  postgres-init:
+    image: *postgres-image
+    depends_on:
+      postgres:
+        condition: service_healthy
+    secrets:
+      - postgres_password
+    volumes:
+      - ./deploy/postgres/init.sql:/init.sql:ro
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        export PGPASSWORD="$$(cat /run/secrets/postgres_password)"
+        exec psql -h postgres -U processor -d events -v ON_ERROR_STOP=1 -f /init.sql
+
+volumes:
+  kafka-1-data:
+  kafka-2-data:
+  kafka-3-data:
+  postgres-data:
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
