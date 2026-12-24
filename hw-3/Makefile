@@ -1,4 +1,4 @@
-.PHONY: up down secrets topics
+.PHONY: up down secrets topics test vet lint
 
 POSTGRES_PASSWORD_FILE := secrets/postgres_password
 
@@ -17,3 +17,12 @@ $(POSTGRES_PASSWORD_FILE):
 
 topics:
 	docker compose exec -T kafka-1 /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:9092 --describe --exclude-internal
+
+test:
+	go test -race ./...
+
+vet:
+	go vet ./...
+
+lint:
+	golangci-lint run ./...

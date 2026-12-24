@@ -19,6 +19,22 @@ x-kafka-env: &kafka-env
   KAFKA_LOG_DIRS: /var/lib/kafka/data
   KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
 
+x-producer: &producer
+  build:
+    context: .
+    args:
+      CMD: producer
+  image: ddia-hw3/producer:local
+  stop_grace_period: 35s
+  depends_on:
+    kafka-init:
+      condition: service_completed_successfully
+
+x-producer-env: &producer-env
+  KAFKA_BROKERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+  TARGET_RPS: ${TARGET_RPS:-50}
+  KEY_MODE: ${KEY_MODE:-user_id}
+
 services:
   kafka-1:
     <<: *kafka
@@ -71,6 +87,24 @@ services:
         }
         create_topic events --config min.insync.replicas=2
         create_topic events.dlt
+
+  producer-1:
+    <<: *producer
+    environment:
+      <<: *producer-env
+      POD_ID: 1
+
+  producer-2:
+    <<: *producer
+    environment:
+      <<: *producer-env
+      POD_ID: 2
+
+  producer-3:
+    <<: *producer
+    environment:
+      <<: *producer-env
+      POD_ID: 3
 
   postgres:
     image: postgres:17-alpine
