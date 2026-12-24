@@ -107,7 +107,7 @@ services:
       POD_ID: 3
 
   postgres:
-    image: postgres:17-alpine
+    image: &postgres-image postgres:17-alpine
     environment:
       POSTGRES_DB: events
       POSTGRES_USER: processor
@@ -117,10 +117,25 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "processor", "-d", "events"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "processor", "-d", "events"]
       interval: 5s
       timeout: 3s
       retries: 10
+
+  postgres-init:
+    image: *postgres-image
+    depends_on:
+      postgres:
+        condition: service_healthy
+    secrets:
+      - postgres_password
+    volumes:
+      - ./deploy/postgres/init.sql:/init.sql:ro
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        export PGPASSWORD="$$(cat /run/secrets/postgres_password)"
+        exec psql -h postgres -U processor -d events -v ON_ERROR_STOP=1 -f /init.sql
 
 volumes:
   kafka-1-data:
