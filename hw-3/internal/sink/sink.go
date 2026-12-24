@@ -2,9 +2,27 @@ package sink
 
 import (
 	"context"
+	"os"
+	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+func Open(ctx context.Context) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig("")
+	if err != nil {
+		return nil, err
+	}
+	password, err := os.ReadFile(os.Getenv("POSTGRES_PASSWORD_FILE"))
+	if err != nil {
+		return nil, err
+	}
+	cfg.ConnConfig.Password = strings.TrimSpace(string(password))
+	cfg.ConnConfig.ConnectTimeout = 5 * time.Second
+
+	return pgxpool.NewWithConfig(ctx, cfg)
+}
 
 type Record struct {
 	EventID   string

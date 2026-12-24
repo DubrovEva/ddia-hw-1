@@ -7,9 +7,9 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
-	"strings"
 	"syscall"
 
+	"ddia/hw3/internal/env"
 	"ddia/hw3/internal/producer"
 )
 
@@ -38,14 +38,11 @@ func configFromEnv() (producer.Config, error) {
 	if cfg.PodID == "" {
 		return cfg, fmt.Errorf("POD_ID: %w", os.ErrInvalid)
 	}
-	for broker := range strings.SplitSeq(os.Getenv("KAFKA_BROKERS"), ",") {
-		if broker = strings.TrimSpace(broker); broker != "" {
-			cfg.Brokers = append(cfg.Brokers, broker)
-		}
+	brokers, err := env.Brokers()
+	if err != nil {
+		return cfg, err
 	}
-	if len(cfg.Brokers) == 0 {
-		return cfg, fmt.Errorf("KAFKA_BROKERS: %w", os.ErrInvalid)
-	}
+	cfg.Brokers = brokers
 	rps, err := strconv.Atoi(os.Getenv("TARGET_RPS"))
 	if err != nil || rps <= 0 {
 		return cfg, fmt.Errorf("TARGET_RPS: %w", os.ErrInvalid)
