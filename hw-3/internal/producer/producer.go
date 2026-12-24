@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"math/rand/v2"
+	"sync/atomic"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -38,11 +39,15 @@ func Run(ctx context.Context, cfg Config) error {
 
 	deliveryCtx, fail := context.WithCancelCause(context.Background())
 	defer fail(nil)
+	var acked atomic.Int64
 	onDelivery := func(r *kgo.Record, err error) {
 		if err != nil {
 			slog.Error(err.Error(), "pod_id", cfg.PodID, "topic", r.Topic, "partition", r.Partition)
 			fail(err)
+
+			return
 		}
+		acked.Add(1)
 	}
 
 	g := NewGenerator(cfg.PodID, rand.Uint64())
@@ -50,9 +55,17 @@ func Run(ctx context.Context, cfg Config) error {
 	defer tick.Stop()
 
 	var sent int64
+	report := func() {
+		slog.Info(clientID, "sent", sent, "acked", acked.Load(), "buffered", client.BufferedProduceRecords())
+	}
 	start := time.Now()
+	lastReport := start
 	for ctx.Err() == nil && deliveryCtx.Err() == nil {
 		now := <-tick.C
+		if now.Sub(lastReport) >= 5*time.Second {
+			report()
+			lastReport = now
+		}
 		due := int64(now.Sub(start).Seconds() * float64(cfg.TargetRPS))
 		for sent < due && ctx.Err() == nil && deliveryCtx.Err() == nil {
 			if client.BufferedProduceRecords() >= maxBufferedRecords {
@@ -74,7 +87,7 @@ func Run(ctx context.Context, cfg Config) error {
 	flushCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	flushErr := client.Flush(flushCtx)
-	slog.Info(clientID, "sent", sent, "buffered", client.BufferedProduceRecords())
+	report()
 
 	return errors.Join(context.Cause(deliveryCtx), flushErr)
 }
