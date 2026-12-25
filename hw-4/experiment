@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")"
+
+run() {
+    echo "$ $*" >&2
+    "$@"
+}
+
+replicas() {
+    local report
+    for attempt in {1..20}; do
+        report=$(make -s fsck 2>&1)
+        if grep -Eq "Average block replication:[[:space:]]+$1\\.0" <<<"$report"; then
+            grep -E 'Status:|Number of data-nodes:|Average block replication:|Under-replicated blocks:|Missing blocks:' <<<"$report"
+            return
+        fi
+        sleep 1
+    done
+    echo "$report" >&2
+    exit 1
+}
+
+ranking() {
+    local cmd=(docker compose exec -T redis redis-cli -e --raw ZREVRANGE leaderboard 0 -1 WITHSCORES)
+    echo "$ ${cmd[*]} | sha256sum" >&2
+    "${cmd[@]}" | sha256sum
+}
+
+case "${1:-}" in
+    datanode)
+        replicas 3
+        trap 'docker compose start datanode-3' EXIT
+        run docker compose stop datanode-3
+        replicas 2
+        run docker compose exec -T namenode hdfs dfs -cat /events/events.csv | wc -c
+        echo '$ make -s combined'
+        make -s combined 2>&1 | tail -5
+        run docker compose start datanode-3
+        trap - EXIT
+        replicas 3
+        ;;
+    redis)
+        before=$(ranking)
+        echo "$before"
+        run docker compose restart redis
+        for attempt in {1..20}; do
+            if docker compose exec -T redis redis-cli PING 2>/dev/null | grep -q PONG; then
+                break
+            fi
+            sleep 1
+        done
+        after=$(ranking)
+        echo "$after"
+        test "$before" = "$after"
+        run docker compose exec -T redis redis-cli INFO persistence | grep -E '^aof_(enabled|last_write_status|current_size):'
+        ;;
+    *) exit 2 ;;
+esac
