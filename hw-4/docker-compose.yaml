@@ -1,0 +1,87 @@
+x-hadoop: &hadoop
+  image: apache/hadoop:3.4.2
+  env_file: deploy/hadoop/hadoop.env
+
+x-datanode: &datanode
+  <<: *hadoop
+  command: ["hdfs", "datanode"]
+  depends_on:
+    - namenode
+
+services:
+  namenode:
+    <<: *hadoop
+    command: ["hdfs", "namenode"]
+    environment:
+      ENSURE_NAMENODE_DIR: /data/name
+    ports:
+      - "127.0.0.1:9870:9870"
+    volumes:
+      - namenode:/data
+
+  datanode-1:
+    <<: *datanode
+    volumes:
+      - datanode-1:/data
+
+  datanode-2:
+    <<: *datanode
+    volumes:
+      - datanode-2:/data
+
+  datanode-3:
+    <<: *datanode
+    volumes:
+      - datanode-3:/data
+
+  hdfs-init:
+    environment:
+      WAITFOR: namenode:8020
+    build: .
+    env_file: deploy/hadoop/hadoop.env
+    depends_on:
+      - datanode-1
+      - datanode-2
+      - datanode-3
+    volumes:
+      - ./deploy/hadoop:/scripts:ro
+    command: ["bash", "/scripts/init.sh"]
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.3.10.60-alpine
+    environment:
+      CLICKHOUSE_PASSWORD_FILE: /run/secrets/default_password
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    ports:
+      - "127.0.0.1:8123:8123"
+      - "127.0.0.1:9000:9000"
+    volumes:
+      - clickhouse:/var/lib/clickhouse
+      - ./deploy/clickhouse/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./secrets/02_users.sql:/docker-entrypoint-initdb.d/02_users.sql:ro
+      - ./deploy/clickhouse/03_seed.sql:/docker-entrypoint-initdb.d/03_seed.sql:ro
+    secrets:
+      - default_password
+      - analyst_password
+
+  redis:
+    image: redis:8.6.2-alpine
+    command: ["redis-server", "/etc/redis.conf"]
+    volumes:
+      - redis:/data
+      - ./deploy/redis/redis.conf:/etc/redis.conf:ro
+      - ./deploy/redis/load.sh:/load.sh:ro
+
+volumes:
+  namenode:
+  datanode-1:
+  datanode-2:
+  datanode-3:
+  clickhouse:
+  redis:
+
+secrets:
+  default_password:
+    file: ./secrets/default_password
+  analyst_password:
+    file: ./secrets/analyst_password
