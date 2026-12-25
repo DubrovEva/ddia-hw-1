@@ -34,7 +34,7 @@ func main() {
 
 func parse(line string) (string, int64, bool) {
 	fields := strings.Split(line, ",")
-	if len(fields) != 5 || fields[2] == "" {
+	if len(fields) != 5 || strings.TrimSpace(fields[2]) == "" || strings.ContainsAny(fields[2], "\t\r") {
 		return "", 0, false
 	}
 	id, idErr := strconv.ParseUint(fields[0], 10, 64)

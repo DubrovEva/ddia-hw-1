@@ -42,6 +42,7 @@ case "${1:-}" in
         replicas 3
         ;;
     redis)
+        test "$(docker compose exec -T redis redis-cli -e --raw ZCARD leaderboard)" -gt 0
         before=$(ranking)
         echo "$before"
         run docker compose restart redis
