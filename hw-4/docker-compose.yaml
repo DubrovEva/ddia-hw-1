@@ -47,8 +47,32 @@ services:
       - ./deploy/hadoop:/scripts:ro
     command: ["bash", "/scripts/init.sh"]
 
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.3.10.60-alpine
+    environment:
+      CLICKHOUSE_PASSWORD_FILE: /run/secrets/default_password
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    ports:
+      - "127.0.0.1:8123:8123"
+      - "127.0.0.1:9000:9000"
+    volumes:
+      - clickhouse:/var/lib/clickhouse
+      - ./deploy/clickhouse/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./secrets/02_users.sql:/docker-entrypoint-initdb.d/02_users.sql:ro
+      - ./deploy/clickhouse/03_seed.sql:/docker-entrypoint-initdb.d/03_seed.sql:ro
+    secrets:
+      - default_password
+      - analyst_password
+
 volumes:
   namenode:
   datanode-1:
   datanode-2:
   datanode-3:
+  clickhouse:
+
+secrets:
+  default_password:
+    file: ./secrets/default_password
+  analyst_password:
+    file: ./secrets/analyst_password
