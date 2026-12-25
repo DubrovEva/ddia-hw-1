@@ -17,3 +17,8 @@ vet:
 
 lint:
 	golangci-lint run ./...
+
+.PHONY: plain combined
+
+plain combined:
+	docker compose run --rm --no-deps -T hdfs-init bash /scripts/job.sh $@

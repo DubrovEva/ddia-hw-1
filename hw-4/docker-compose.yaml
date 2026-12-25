@@ -44,8 +44,8 @@ services:
       - datanode-2
       - datanode-3
     volumes:
-      - ./deploy/hadoop/init.sh:/init.sh:ro
-    command: ["bash", "/init.sh"]
+      - ./deploy/hadoop:/scripts:ro
+    command: ["bash", "/scripts/init.sh"]
 
 volumes:
   namenode:
