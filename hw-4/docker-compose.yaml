@@ -64,12 +64,21 @@ services:
       - default_password
       - analyst_password
 
+  redis:
+    image: redis:8.6.2-alpine
+    command: ["redis-server", "/etc/redis.conf"]
+    volumes:
+      - redis:/data
+      - ./deploy/redis/redis.conf:/etc/redis.conf:ro
+      - ./deploy/redis/load.sh:/load.sh:ro
+
 volumes:
   namenode:
   datanode-1:
   datanode-2:
   datanode-3:
   clickhouse:
+  redis:
 
 secrets:
   default_password:

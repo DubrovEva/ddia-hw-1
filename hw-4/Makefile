@@ -1,4 +1,4 @@
-.PHONY: up down secrets fsck plain combined hourly top quantiles test vet lint
+.PHONY: up down secrets fsck plain combined hourly top quantiles load test vet lint
 
 up: secrets
 	docker compose up --build
@@ -27,6 +27,9 @@ plain combined:
 hourly top quantiles:
 	@docker compose exec -T clickhouse sh -c 'CLICKHOUSE_PASSWORD=$$(cat /run/secrets/analyst_password) \
 		clickhouse-client --user analyst_ro --format PrettyCompactMonoBlock' < deploy/clickhouse/$@.sql
+
+load:
+	docker compose exec -T redis sh /load.sh
 
 test:
 	go test -race ./...
