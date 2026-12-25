@@ -1,0 +1,54 @@
+x-hadoop: &hadoop
+  image: apache/hadoop:3.4.2
+  env_file: deploy/hadoop/hadoop.env
+
+x-datanode: &datanode
+  <<: *hadoop
+  command: ["hdfs", "datanode"]
+  depends_on:
+    - namenode
+
+services:
+  namenode:
+    <<: *hadoop
+    command: ["hdfs", "namenode"]
+    environment:
+      ENSURE_NAMENODE_DIR: /data/name
+    ports:
+      - "127.0.0.1:9870:9870"
+    volumes:
+      - namenode:/data
+
+  datanode-1:
+    <<: *datanode
+    volumes:
+      - datanode-1:/data
+
+  datanode-2:
+    <<: *datanode
+    volumes:
+      - datanode-2:/data
+
+  datanode-3:
+    <<: *datanode
+    volumes:
+      - datanode-3:/data
+
+  hdfs-init:
+    environment:
+      WAITFOR: namenode:8020
+    build: .
+    env_file: deploy/hadoop/hadoop.env
+    depends_on:
+      - datanode-1
+      - datanode-2
+      - datanode-3
+    volumes:
+      - ./deploy/hadoop/init.sh:/init.sh:ro
+    command: ["bash", "/init.sh"]
+
+volumes:
+  namenode:
+  datanode-1:
+  datanode-2:
+  datanode-3:
